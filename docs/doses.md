@@ -23,4 +23,17 @@ Medição feita com uma balança de cozinha (resolução de 1 g): o alimentador 
 
 Com 6 doses em cada uma das 4 refeições, dá cerca de 55 g por refeição e 221 g por dia.
 
+## Variação esperada
+
+| | Por dose | Refeição (6 doses) | Dia (24 doses) |
+|---|---|---|---|
+| Quantidade média | 9,2 g | 55 g | 221 g |
+| Desvio médio esperado | ±1,4 g | ±3,5 g | ±7 g |
+| Desvio padrão | 1,8 g | 4,4 g | 8,9 g |
+| Intervalo provável (cerca de 95%) | 6 a 13 g | 46 a 64 g | 203 a 239 g |
+
+Os valores por refeição e por dia são estimativas, não medições. Assumem que as doses variam de forma independente, por isso o desvio cresce com a raiz quadrada do número de doses (1,8 × √6 ≈ 4,4 g). Como só foram medidas 10 doses, a própria média pode estar errada em cerca de ±3 g por refeição.
+
+## Limitações
+
 Estes valores são de um só teste, com um alimentador e uma ração. Com outra ração, é preciso voltar a medir.
