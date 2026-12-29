@@ -32,11 +32,11 @@ grams = 50
 
 [[meals]]
 time = "13:00"
-grams = 50
+grams = 60
 
 [[meals]]
 time = "19:30"
-grams = 60
+grams = 50
 
 [[meals]]
 time = "23:00"
