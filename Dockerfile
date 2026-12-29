@@ -6,4 +6,3 @@ RUN apt-get update \
 WORKDIR /app
 COPY monitor.py .
 ENTRYPOINT ["python", "monitor.py"]
-CMD ["run"]

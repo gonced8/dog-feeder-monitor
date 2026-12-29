@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
-"""Vigia a taça do cão e envia um e-mail se o alimentador falhar.
+"""Vigia a taça do cão e termina com erro se o alimentador falhar.
 
 Comandos:
   snapshot         guarda data/snapshot.jpg com o círculo da taça desenhado
   calibrate GRAMAS regista como fica a taça com essa quantidade (0 = vazia)
-  check GRAMAS     faz já uma verificação; a dose deve cair daqui a 1 minuto
-  test-email       envia um e-mail de teste
-  run              fica a correr e verifica todas as refeições
+  check GRAMAS     verifica uma refeição; a dose deve cair daqui a 1 minuto
+
+Códigos de saída do check: 0 = ok, 1 = falha, 2 = inconclusivo.
 """
 import io
 import json
-import smtplib
 import subprocess
 import sys
 import threading
-import time
 import tomllib
-from datetime import datetime, timedelta
-from email.message import EmailMessage
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +24,7 @@ DATA = Path("data")
 CALIBRATION = DATA / "calibration.json"
 WIDTH, HEIGHT = 1280, 720
 FPS = 2
+EXIT_CODES = {"ok": 0, "falha": 1, "inconclusivo": 2}
 BASELINE_SECONDS = 30  # início da captura, usado para ver o que já estava na taça
 
 
@@ -175,6 +173,11 @@ def analyse(stream, expected, config, calibration):
         if hidden:
             text += " Mas algo, talvez o cão, tapou a taça, por isso não é certo."
             return "inconclusivo", text, photo
+        # Acima da maior quantidade calibrada não se nota mais ração a cair.
+        ceiling = max(float(g) for points in calibration.values() for g in points)
+        if start + limits["min_fraction"] * expected > ceiling:
+            text += " A taça já parecia cheia, ou o cão esteve sempre à frente, por isso não é certo."
+            return "inconclusivo", text, photo
         return "falha", text, photo
     return "ok", text, photo
 
@@ -189,79 +192,34 @@ def jpeg(frame, bowl):
     return buffer.getvalue()
 
 
-def send_email(config, subject, text, photo=None):
-    mail = config["email"]
-    message = EmailMessage()
-    message["Subject"], message["From"], message["To"] = subject, mail["user"], mail["to"]
-    message.set_content(text)
-    if photo:
-        message.add_attachment(photo, maintype="image", subtype="jpeg", filename="taca.jpg")
-    for attempt in range(1, 4):
-        try:
-            with smtplib.SMTP_SSL(mail["host"], mail["port"], timeout=30) as server:
-                server.login(mail["user"], mail["password"])
-                server.send_message(message)
-            return True
-        except (OSError, smtplib.SMTPException) as error:
-            log(f"E-mail falhou ({attempt}/3): {error}")
-            if attempt < 3:
-                time.sleep(30)
-    return False
-
-
-def check(config, expected, label):
+def check(config, expected):
+    """Verifica uma refeição e devolve o código de saída."""
     seconds = config["camera"]["before_seconds"] + config["camera"]["after_seconds"]
     try:
         status, text, photo = analyse(
             frames(config["camera"]["url"], seconds), expected, config, load_calibration())
     except Exception as error:
         status, text, photo = "falha", f"Erro na verificação: {error}", None
-    log(f"{label}: {status}. {text}")
+    log(f"{status.upper()}: {text}")
     if photo:
         name = f"{datetime.now():%Y%m%d-%H%M}-{status}.jpg"
         (DATA / name).write_bytes(photo)
         log(f"Fotografia: data/{name}")
     for old in sorted(DATA.glob("2*-*.jpg"))[:-120]:  # cerca de um mês de fotografias
         old.unlink()
-    if status != "ok":
-        send_email(config, f"Alimentador: {status} ({label})", text, photo)
-
-
-def next_meal(meals, now):
-    options = []
-    for meal in meals:
-        hour, minute = map(int, meal["time"].split(":"))
-        when = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        options.append((when if when > now else when + timedelta(days=1), meal))
-    return min(options, key=lambda option: option[0])
-
-
-def run(config):
-    lead = timedelta(seconds=config["camera"]["before_seconds"])
-    log("Monitor iniciado")
-    while True:
-        when, meal = next_meal(config["meals"], datetime.now() + lead)
-        log(f"Próxima verificação: {when:%d/%m %H:%M} ({meal['grams']} g)")
-        # Sonos curtos, para acompanhar a mudança de hora e acertos do relógio.
-        while (wait := (when - lead - datetime.now()).total_seconds()) > 0:
-            time.sleep(min(wait, 60))
-        check(config, meal["grams"], meal["time"])
+    return EXIT_CODES[status]
 
 
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
-    if command not in {"snapshot", "calibrate", "check", "test-email", "run"} or (
+    if command not in {"snapshot", "calibrate", "check"} or (
             command in {"calibrate", "check"} and len(sys.argv) != 3):
         sys.exit(__doc__)
     DATA.mkdir(exist_ok=True)
     config = tomllib.loads(Path("config.toml").read_text())
 
     if command == "check":
-        return check(config, float(sys.argv[2]), "teste")
-    if command == "test-email":
-        sys.exit(0 if send_email(config, "Alimentador: teste", "O e-mail funciona.") else 1)
-    if command == "run":
-        return run(config)
+        sys.exit(check(config, float(sys.argv[2])))
 
     images = list(frames(config["camera"]["url"], 5))
     if not images:

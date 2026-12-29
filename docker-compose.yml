@@ -1,7 +1,6 @@
 services:
   alimentador:
     build: .
-    restart: unless-stopped
     environment:
       TZ: Europe/Lisbon
     volumes:

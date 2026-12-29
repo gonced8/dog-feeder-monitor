@@ -1,4 +1,4 @@
-# Contém passwords: não partilhes este ficheiro.
+# Contém a password da câmara: não partilhes este ficheiro.
 
 [camera]
 # Utilizador e password da "Conta da câmara", criada na app Tapo (não são os da conta TP-Link).
@@ -17,27 +17,3 @@ radius = 0.12   # fração da largura da imagem
 min_fraction = 0.6   # avisa se cair menos de 60% do esperado
 texture = 8.0        # sensibilidade à textura da ração
 motion = 4.0         # acima disto, considera que há movimento na taça
-
-[email]
-# Palavra-passe de app da Google (16 letras), não a password normal da conta.
-host = "smtp.gmail.com"
-port = 465
-user = "REMETENTE@gmail.com"
-password = "PALAVRA-PASSE-DE-APP"
-to = "DESTINATARIO@gmail.com"
-
-[[meals]]
-time = "06:00"
-grams = 55
-
-[[meals]]
-time = "13:00"
-grams = 55
-
-[[meals]]
-time = "19:30"
-grams = 55
-
-[[meals]]
-time = "23:00"
-grams = 55
