@@ -73,6 +73,8 @@ docker compose run --rm alimentador calibrate 0
 
 Repete com 25, 50, 60 e 100 (esta última serve para quando sobra ração da refeição anterior). Depois faz tudo outra vez às escuras, com a câmara em infravermelhos: o modo é detetado automaticamente. Se mudares a câmara, a taça ou o círculo, apaga `data/calibration.json` e recalibra.
 
+Para saber quantos gramas dá cada dose do alimentador, vê o [exemplo de medição](docs/doses.md).
+
 ## Limitações
 
 - Distingue "nada", "cerca de metade" e "normal", mas não 45 g de 50 g.
