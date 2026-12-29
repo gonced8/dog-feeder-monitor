@@ -1,0 +1,43 @@
+# Contém passwords: não partilhes este ficheiro.
+
+[camera]
+# Utilizador e password da "Conta da câmara", criada na app Tapo (não são os da conta TP-Link).
+# stream1 = melhor qualidade; stream2 = mais leve para a NAS.
+url = "rtsp://UTILIZADOR:PASSWORD@192.168.1.50:554/stream1"
+before_seconds = 60
+after_seconds = 120
+
+[bowl]
+# Círculo da taça, em fração da imagem (0 a 1). Ajusta e confirma com "snapshot".
+x = 0.5
+y = 0.5
+radius = 0.12   # fração da largura da imagem
+
+[limits]
+min_fraction = 0.6   # avisa se cair menos de 60% do esperado
+texture = 8.0        # sensibilidade à textura da ração
+motion = 4.0         # acima disto, considera que há movimento na taça
+
+[email]
+# Palavra-passe de app da Google (16 letras), não a password normal da conta.
+host = "smtp.gmail.com"
+port = 465
+user = "REMETENTE@gmail.com"
+password = "PALAVRA-PASSE-DE-APP"
+to = "DESTINATARIO@gmail.com"
+
+[[meals]]
+time = "06:00"
+grams = 50
+
+[[meals]]
+time = "13:00"
+grams = 50
+
+[[meals]]
+time = "19:30"
+grams = 60
+
+[[meals]]
+time = "23:00"
+grams = 60
