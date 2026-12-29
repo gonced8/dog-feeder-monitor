@@ -2,7 +2,7 @@
 
 [camera]
 # Utilizador e password da "Conta da câmara", criada na app Tapo (não são os da conta TP-Link).
-# stream1 = melhor qualidade; stream2 = mais leve para a NAS.
+# stream1 = melhor qualidade; stream2 = mais leve para o processador.
 url = "rtsp://UTILIZADOR:PASSWORD@192.168.1.50:554/stream1"
 before_seconds = 60
 after_seconds = 120
