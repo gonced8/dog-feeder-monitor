@@ -91,3 +91,7 @@ docker compose build && docker compose run --rm --entrypoint python -v ./tests/s
 ## Privacidade
 
 `config.toml` (passwords) e `data/` (fotografias da casa) estão no `.gitignore`. Nunca os publiques.
+
+## Licença
+
+[GPL-3.0](LICENSE)
