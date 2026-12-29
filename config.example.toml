@@ -28,16 +28,16 @@ to = "DESTINATARIO@gmail.com"
 
 [[meals]]
 time = "06:00"
-grams = 50
+grams = 55
 
 [[meals]]
 time = "13:00"
-grams = 60
+grams = 55
 
 [[meals]]
 time = "19:30"
-grams = 50
+grams = 55
 
 [[meals]]
 time = "23:00"
-grams = 60
+grams = 55
