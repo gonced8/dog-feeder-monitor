@@ -75,9 +75,9 @@ Para saber quantos gramas dá cada dose do alimentador, vê o [exemplo de mediç
 
    | Refeição | Hora da tarefa |
    |---|---|
-   | 06:00 | 05:59 |
-   | 13:00 | 12:59 |
-   | 19:30 | 19:29 |
+   | 07:00 | 06:59 |
+   | 12:00 | 11:59 |
+   | 17:00 | 16:59 |
    | 23:00 | 22:59 |
 
 3. Em cada uma, usa este comando, em que 55 são os gramas esperados:
