@@ -15,6 +15,7 @@ import sys
 import threading
 import tomllib
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,8 @@ CALIBRATION = DATA / "calibration.json"
 WIDTH, HEIGHT = 1280, 720
 FPS = 2
 EXIT_CODES = {"ok": 0, "failed": 1, "inconclusive": 2}
+MAX_SHIFT = 25   # how far the bowl may move, in pixels, and still be found
+MIN_MATCH = 0.5  # how similar its rim must be to the reference photo (0 to 1)
 BASELINE_SECONDS = 30  # start of the capture, used to see what was already in the bowl
 
 
@@ -71,15 +74,21 @@ def bowl_gray(frame, bowl):
     return frame[y0:y1, x0:x1].mean(axis=2)
 
 
-def surroundings(frame, bowl):
-    """Pixels in the ring around the bowl, sorted by angle; they change when the dog leans over."""
-    cx, cy, r = bowl["x"] * WIDTH, bowl["y"] * HEIGHT, bowl["radius"] * WIDTH
+@lru_cache(maxsize=4)
+def ring_pixels(x, y, radius):
+    """Positions in the ring around the bowl, sorted by angle."""
+    cx, cy, r = x * WIDTH, y * HEIGHT, radius * WIDTH
     yy, xx = np.mgrid[:HEIGHT, :WIDTH]
     distance = (yy - cy) ** 2 + (xx - cx) ** 2
     # Starts well outside the circle: shiny bowl walls reflect the food and change with it.
-    ring = (distance > (1.5 * r) ** 2) & (distance < (2.2 * r) ** 2)
-    order = np.argsort(np.arctan2(yy[ring] - cy, xx[ring] - cx))
-    return frame[ring].mean(axis=1)[order]
+    rows, cols = np.nonzero((distance > (1.5 * r) ** 2) & (distance < (2.2 * r) ** 2))
+    order = np.argsort(np.arctan2(rows - cy, cols - cx))
+    return rows[order], cols[order]
+
+
+def surroundings(frame, bowl):
+    """Pixels around the bowl; they change when the dog leans over it."""
+    return frame[ring_pixels(bowl["x"], bowl["y"], bowl["radius"])].mean(axis=1)
 
 
 def covered(ring, reference):
@@ -107,6 +116,37 @@ def food_score(gray, texture):
     return 100 * float(rough[inside].mean())
 
 
+def edges(gray):
+    dy, dx = np.gradient(gray.astype(float))
+    return np.minimum(np.hypot(dx, dy), 40)
+
+
+def locate(frame, reference, bowl):
+    """Finds the bowl near its usual place by matching its rim with the reference photo.
+
+    Returns the bowl with the corrected circle, or None if the rim is hidden or too far away.
+    """
+    cx, cy, r = round(bowl["x"] * WIDTH), round(bowl["y"] * HEIGHT), bowl["radius"] * WIDTH
+    yy, xx = np.mgrid[:HEIGHT, :WIDTH]
+    distance = np.hypot(yy - cy, xx - cx)
+    # Only the rim: the inside changes with the food.
+    rows, cols = np.nonzero((distance > 1.12 * r) & (distance < 1.45 * r))
+    step = max(1, len(rows) // 4000)
+    rows, cols = rows[::step], cols[::step]
+    wanted, seen = edges(reference)[rows, cols], edges(frame.mean(axis=2))
+    wanted = (wanted - wanted.mean()) / (wanted.std() + 1e-9)
+    best, shift = -1.0, (0, 0)
+    for dy in range(-MAX_SHIFT, MAX_SHIFT + 1):
+        for dx in range(-MAX_SHIFT, MAX_SHIFT + 1):
+            values = seen[np.clip(rows + dy, 0, HEIGHT - 1), np.clip(cols + dx, 0, WIDTH - 1)]
+            match = float(((values - values.mean()) * wanted).mean() / (values.std() + 1e-9))
+            if match > best:
+                best, shift = match, (dx, dy)
+    if best < MIN_MATCH:
+        return None
+    return {**bowl, "x": bowl["x"] + shift[0] / WIDTH, "y": bowl["y"] + shift[1] / HEIGHT}
+
+
 def light_mode(frame):
     """Infrared images are gray: the three channels are almost equal."""
     small = frame[::8, ::8].astype(int)
@@ -115,6 +155,16 @@ def light_mode(frame):
 
 def load_calibration():
     return json.loads(CALIBRATION.read_text()) if CALIBRATION.exists() else {}
+
+
+def reference_path(mode):
+    return DATA / f"reference-{mode}.png"
+
+
+def load_references():
+    """Photos of the empty bowl, saved by "calibrate 0", one per light mode."""
+    return {mode: np.asarray(Image.open(reference_path(mode)))
+            for mode in ("color", "ir") if reference_path(mode).exists()}
 
 
 def to_grams(score, mode, calibration):
@@ -127,17 +177,26 @@ def to_grams(score, mode, calibration):
     return float(np.interp(score, scores, grams))
 
 
-def analyse(stream, expected, config, calibration):
+def analyse(stream, expected, config, calibration, references):
     """Returns (status, explanation, JPEG image). Status: ok, failed or inconclusive."""
     bowl, limits = config["bowl"], config["limits"]
     before, rings, best, best_frame, last = [], [], None, None, None
     previous, reference, still, count, hidden = None, None, 0, 0, 0
+    located = False
 
     for count, frame in enumerate(stream, 1):
         last = frame
+        baseline = count <= BASELINE_SECONDS * FPS
+        if not located:
+            if not baseline or count % 4 != 1:  # one attempt every 2 seconds is enough
+                continue
+            photo_of_empty = references.get(light_mode(frame))
+            found = bowl if photo_of_empty is None else locate(frame, photo_of_empty, bowl)
+            if found is None:
+                continue
+            bowl, located = found, True
         gray = bowl_gray(frame, bowl)
         ring = surroundings(frame, bowl)
-        baseline = count <= BASELINE_SECONDS * FPS
         if baseline:
             rings.append(ring)
         else:
@@ -164,6 +223,8 @@ def analyse(stream, expected, config, calibration):
     photo = None if last is None else jpeg(best_frame if best_frame is not None else last, bowl)
     if count <= BASELINE_SECONDS * FPS:
         return "failed", "The camera did not respond or the connection dropped.", photo
+    if not located:
+        return "inconclusive", "The bowl was not found: it was covered or moved too far.", photo
     if not before or best is None:
         return "inconclusive", "The bowl was covered or moving the whole time.", photo
 
@@ -201,7 +262,8 @@ def check(config, expected):
     seconds = config["camera"]["before_seconds"] + config["camera"]["after_seconds"]
     try:
         status, text, photo = analyse(
-            frames(config["camera"]["url"], seconds), expected, config, load_calibration())
+            frames(config["camera"]["url"], seconds), expected, config,
+            load_calibration(), load_references())
     except Exception as error:
         status, text, photo = "failed", f"Check error: {error}", None
     log(f"{status.upper()}: {text}")
@@ -228,14 +290,28 @@ def main():
     images = list(frames(config["camera"]["url"], 5))
     if not images:
         sys.exit("No image from the camera: check the IP, username and password")
-    (DATA / "snapshot.jpg").write_bytes(jpeg(images[-1], config["bowl"]))
+    bowl, mode = config["bowl"], light_mode(images[-1])
+    empty = command == "calibrate" and float(sys.argv[2]) == 0
+    reference = None if empty else load_references().get(mode)
+    if reference is not None:
+        found = locate(images[-1], reference, bowl)
+        if found is None:
+            log("The bowl was not found: it is covered or was moved too far")
+            if command == "calibrate":
+                sys.exit(1)
+        else:
+            dx, dy = (found["x"] - bowl["x"]) * WIDTH, (found["y"] - bowl["y"]) * HEIGHT
+            log(f"Circle adjusted by {dx:.0f} px across and {dy:.0f} px down")
+            bowl = found
+    (DATA / "snapshot.jpg").write_bytes(jpeg(images[-1], bowl))
     if command == "calibrate":
-        mode = light_mode(images[-1])
-        score = float(np.median([food_score(bowl_gray(i, config["bowl"]),
+        score = float(np.median([food_score(bowl_gray(i, bowl),
                                             config["limits"]["texture"]) for i in images]))
         calibration = load_calibration()
         calibration.setdefault(mode, {})[f"{float(sys.argv[2]):g}"] = score
         CALIBRATION.write_text(json.dumps(calibration, indent=2))
+        if empty:
+            Image.fromarray(images[-1].mean(axis=2).astype(np.uint8)).save(reference_path(mode))
         log(f"Mode {mode}: {sys.argv[2]} g = {score:.1f} points")
     log("Image saved to data/snapshot.jpg")
 

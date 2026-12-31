@@ -75,9 +75,11 @@ Start with the empty bowl:
 docker compose run --rm -T feeder calibrate 0
 ```
 
+This also saves a reference photo of the empty bowl. From then on, every run finds the rim of the bowl and moves the circle to match, as long as the bowl or the camera moved only slightly (up to 25 pixels at 1280x720). If it moved further, the check is inconclusive.
+
 Then let the feeder drop a small, a normal and a double amount (the last one covers food left over from the previous meal). For each one, run the same command with the **actual weight** in grams instead of `0`.
 
-Do everything twice, with the lights on and in the dark, with the camera in infrared. The mode is detected automatically, and checks fail in a mode that is not calibrated. If you change the camera, the bowl or the circle, delete `data/calibration.json` and calibrate again.
+Do everything twice, with the lights on and in the dark, with the camera in infrared. The mode is detected automatically, and checks fail in a mode that is not calibrated. If you change the camera, the bowl, the circle or `texture`, delete `data/calibration.json` and the `data/reference-*.png` files, and calibrate again.
 
 To find out how many grams each feeder dose gives, see the [measurement example](docs/doses.md).
 
