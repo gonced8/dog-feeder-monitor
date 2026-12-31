@@ -1,19 +1,19 @@
-# Contém a password da câmara: não partilhes este ficheiro.
+# Contains the camera password: do not share this file.
 
 [camera]
-# Utilizador e password da "Conta da câmara", criada na app Tapo (não são os da conta TP-Link).
-# stream1 = melhor qualidade; stream2 = mais leve para o processador.
-url = "rtsp://UTILIZADOR:PASSWORD@192.168.1.50:554/stream1"
+# Username and password of the "Camera Account" created in the Tapo app (not your TP-Link account).
+# stream1 = best quality; stream2 = lighter on the CPU.
+url = "rtsp://USERNAME:PASSWORD@192.168.1.50:554/stream1"
 before_seconds = 60
 after_seconds = 120
 
 [bowl]
-# Círculo da taça, em fração da imagem (0 a 1). Ajusta e confirma com "snapshot".
+# Bowl circle, as a fraction of the image (0 to 1). Adjust it and check with "snapshot".
 x = 0.5
 y = 0.5
-radius = 0.12   # fração da largura da imagem
+radius = 0.12   # fraction of the image width
 
 [limits]
-min_fraction = 0.6   # avisa se cair menos de 60% do esperado
-texture = 8.0        # sensibilidade à textura da ração
-motion = 4.0         # acima disto, considera que há movimento na taça
+min_fraction = 0.6   # alert if less than 60% of the expected amount drops
+texture = 8.0        # sensitivity to kibble texture
+motion = 4.0         # above this, the bowl is considered to be moving

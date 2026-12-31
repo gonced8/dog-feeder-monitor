@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Vigia a taça do cão e termina com erro se o alimentador falhar.
+"""Watches the dog's bowl and exits with an error if the feeder fails.
 
-Comandos:
-  snapshot         guarda data/snapshot.jpg com o círculo da taça desenhado
-  calibrate GRAMAS regista como fica a taça com essa quantidade (0 = vazia)
-  check GRAMAS     verifica uma refeição; a dose deve cair daqui a 1 minuto
+Commands:
+  snapshot         saves data/snapshot.jpg with the bowl circle drawn on it
+  calibrate GRAMS  records what the bowl looks like with that amount (0 = empty)
+  check GRAMS      checks one meal; the food should drop 1 minute from now
 
-Códigos de saída do check: 0 = ok, 1 = falha, 2 = inconclusivo.
+Exit codes for check: 0 = ok, 1 = failed, 2 = inconclusive.
 """
 import io
 import json
@@ -24,18 +24,18 @@ DATA = Path("data")
 CALIBRATION = DATA / "calibration.json"
 WIDTH, HEIGHT = 1280, 720
 FPS = 2
-EXIT_CODES = {"ok": 0, "falha": 1, "inconclusivo": 2}
-BASELINE_SECONDS = 30  # início da captura, usado para ver o que já estava na taça
+EXIT_CODES = {"ok": 0, "failed": 1, "inconclusive": 2}
+BASELINE_SECONDS = 30  # start of the capture, used to see what was already in the bowl
 
 
 def log(message):
     print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {message}", flush=True)
 
 
-# ---------------------------------------------------------------- câmara
+# ---------------------------------------------------------------- camera
 
 def frames(url, seconds):
-    """Devolve imagens RGB da câmara, FPS por segundo."""
+    """Yields RGB frames from the camera, FPS per second."""
     cmd = ["ffmpeg", "-nostdin", "-loglevel", "error"]
     if url.startswith("rtsp://"):
         cmd += ["-rtsp_transport", "tcp"]
@@ -44,7 +44,7 @@ def frames(url, seconds):
             "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     size = WIDTH * HEIGHT * 3
     process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    # Se a câmara deixar de responder, o ffmpeg podia ficar preso para sempre.
+    # If the camera stops responding, ffmpeg could hang forever.
     watchdog = threading.Timer(seconds + 45, process.kill)
     watchdog.start()
     try:
@@ -56,13 +56,13 @@ def frames(url, seconds):
         process.wait()
 
 
-# ---------------------------------------------------------------- análise
+# ---------------------------------------------------------------- analysis
 
 def bowl_box(bowl):
     cx, cy, r = bowl["x"] * WIDTH, bowl["y"] * HEIGHT, bowl["radius"] * WIDTH
     box = [round(v) for v in (cx - r, cy - r, cx + r, cy + r)]
     if box[0] < 0 or box[1] < 0 or box[2] > WIDTH or box[3] > HEIGHT:
-        raise ValueError("O círculo da taça sai fora da imagem: corrige [bowl] no config.toml")
+        raise ValueError("The bowl circle falls outside the image: fix [bowl] in config.toml")
     return box
 
 
@@ -72,7 +72,7 @@ def bowl_gray(frame, bowl):
 
 
 def surroundings(frame, bowl):
-    """Píxeis do anel à volta da taça; mudam quando o cão se debruça sobre ela."""
+    """Pixels in the ring around the bowl; they change when the dog leans over it."""
     cx, cy, r = bowl["x"] * WIDTH, bowl["y"] * HEIGHT, bowl["radius"] * WIDTH
     yy, xx = np.ogrid[:HEIGHT, :WIDTH]
     distance = (yy - cy) ** 2 + (xx - cx) ** 2
@@ -82,7 +82,7 @@ def surroundings(frame, bowl):
 
 def covered(ring, reference):
     change = ring - reference
-    change -= np.median(change)  # ignora mudanças gerais de luz
+    change -= np.median(change)  # ignore overall lighting changes
     return (np.abs(change) > 25).mean() > 0.08
 
 
@@ -92,21 +92,21 @@ def box_mean(image, k):
 
 
 def food_score(gray, texture):
-    """Percentagem da taça com textura de ração (funciona a cores e em infravermelhos)."""
+    """Percentage of the bowl with kibble texture (works in color and infrared)."""
     k = 9
     variance = box_mean(gray**2, k) - box_mean(gray, k) ** 2
     rough = np.sqrt(np.maximum(variance, 0)) > texture
     h, w = rough.shape
     yy, xx = np.ogrid[:h, :w]
-    # Só o interior do círculo, para ignorar o rebordo da taça.
+    # Only the inside of the circle, to ignore the rim of the bowl.
     inside = (yy - h / 2) ** 2 + (xx - w / 2) ** 2 < (0.9 * min(h, w) / 2) ** 2
     return 100 * float(rough[inside].mean())
 
 
 def light_mode(frame):
-    """Em infravermelhos a imagem é cinzenta: os três canais são quase iguais."""
+    """Infrared images are gray: the three channels are almost equal."""
     small = frame[::8, ::8].astype(int)
-    return "ir" if (small.max(axis=2) - small.min(axis=2)).mean() < 4 else "cor"
+    return "ir" if (small.max(axis=2) - small.min(axis=2)).mean() < 4 else "color"
 
 
 def load_calibration():
@@ -116,15 +116,15 @@ def load_calibration():
 def to_grams(score, mode, calibration):
     points = sorted((float(g), s) for g, s in calibration.get(mode, {}).items())
     if len(points) < 2 or points[0][0] != 0:
-        raise ValueError(f"Falta calibrar o modo '{mode}' (taça vazia e pelo menos uma dose)")
+        raise ValueError(f"Mode '{mode}' is not calibrated (needs the empty bowl and at least one amount)")
     grams, scores = zip(*points)
     if any(b <= a for a, b in zip(scores, scores[1:])):
-        raise ValueError(f"Calibração do modo '{mode}' incoerente: mais ração devia dar mais pontos")
+        raise ValueError(f"Inconsistent calibration for mode '{mode}': more food should score higher")
     return float(np.interp(score, scores, grams))
 
 
 def analyse(stream, expected, config, calibration):
-    """Devolve (estado, explicação, imagem JPEG). Estado: ok, falha ou inconclusivo."""
+    """Returns (status, explanation, JPEG image). Status: ok, failed or inconclusive."""
     bowl, limits = config["bowl"], config["limits"]
     before, rings, best, best_frame, last = [], [], None, None, None
     previous, reference, still, count, hidden = None, None, 0, 0, 0
@@ -143,7 +143,7 @@ def analyse(stream, expected, config, calibration):
                 hidden += 1
                 previous, still = None, 0
                 continue
-        # Só contam imagens paradas: com o cão a comer, a taça está sempre a mexer.
+        # Only still frames count: while the dog is eating, the bowl keeps moving.
         moving = previous is None or np.abs(gray - previous).mean() > limits["motion"]
         previous = gray
         still = 0 if moving else still + 1
@@ -159,30 +159,30 @@ def analyse(stream, expected, config, calibration):
         before = [grams for grams, ring in before if not covered(ring, reference)]
     photo = None if last is None else jpeg(best_frame if best_frame is not None else last, bowl)
     if count <= BASELINE_SECONDS * FPS:
-        return "falha", "A câmara não respondeu ou a ligação caiu a meio.", photo
+        return "failed", "The camera did not respond or the connection dropped.", photo
     if not before or best is None:
-        return "inconclusivo", "A taça esteve sempre tapada ou em movimento.", photo
+        return "inconclusive", "The bowl was covered or moving the whole time.", photo
 
     start = float(np.median(before))
     added = best - start
     wanted = (config["camera"]["before_seconds"] + config["camera"]["after_seconds"]) * FPS
     if added < limits["min_fraction"] * expected and count < 0.9 * wanted:
-        return "falha", "A ligação à câmara caiu a meio da verificação.", photo
-    text = f"Caíram cerca de {added:.0f} g (esperado: {expected:g} g; já lá estavam {start:.0f} g)."
+        return "failed", "The camera connection dropped during the check.", photo
+    text = f"About {added:.0f} g dropped (expected: {expected:g} g; already there: {start:.0f} g)."
     if added < limits["min_fraction"] * expected:
         if hidden:
-            text += " Mas algo, talvez o cão, tapou a taça, por isso não é certo."
-            return "inconclusivo", text, photo
-        # Acima da maior quantidade calibrada não se nota mais ração a cair.
+            text += " But something, maybe the dog, covered the bowl, so this is not certain."
+            return "inconclusive", text, photo
+        # Above the largest calibrated amount, extra food cannot be detected.
         ceiling = max(float(g) for points in calibration.values() for g in points)
         if start + limits["min_fraction"] * expected > ceiling:
-            text += " A taça já parecia cheia, ou o cão esteve sempre à frente, por isso não é certo."
-            return "inconclusivo", text, photo
-        return "falha", text, photo
+            text += " The bowl already looked full, or the dog was in front the whole time, so this is not certain."
+            return "inconclusive", text, photo
+        return "failed", text, photo
     return "ok", text, photo
 
 
-# ---------------------------------------------------------------- saída
+# ---------------------------------------------------------------- output
 
 def jpeg(frame, bowl):
     image = Image.fromarray(frame)
@@ -193,19 +193,19 @@ def jpeg(frame, bowl):
 
 
 def check(config, expected):
-    """Verifica uma refeição e devolve o código de saída."""
+    """Checks one meal and returns the exit code."""
     seconds = config["camera"]["before_seconds"] + config["camera"]["after_seconds"]
     try:
         status, text, photo = analyse(
             frames(config["camera"]["url"], seconds), expected, config, load_calibration())
     except Exception as error:
-        status, text, photo = "falha", f"Erro na verificação: {error}", None
+        status, text, photo = "failed", f"Check error: {error}", None
     log(f"{status.upper()}: {text}")
     if photo:
         name = f"{datetime.now():%Y%m%d-%H%M}-{status}.jpg"
         (DATA / name).write_bytes(photo)
-        log(f"Fotografia: data/{name}")
-    for old in sorted(DATA.glob("2*-*.jpg"))[:-120]:  # cerca de um mês de fotografias
+        log(f"Photo: data/{name}")
+    for old in sorted(DATA.glob("2*-*.jpg"))[:-120]:  # about a month of photos
         old.unlink()
     return EXIT_CODES[status]
 
@@ -223,7 +223,7 @@ def main():
 
     images = list(frames(config["camera"]["url"], 5))
     if not images:
-        sys.exit("Sem imagem da câmara: confirma o IP, o utilizador e a password")
+        sys.exit("No image from the camera: check the IP, username and password")
     (DATA / "snapshot.jpg").write_bytes(jpeg(images[-1], config["bowl"]))
     if command == "calibrate":
         mode = light_mode(images[-1])
@@ -232,8 +232,8 @@ def main():
         calibration = load_calibration()
         calibration.setdefault(mode, {})[f"{float(sys.argv[2]):g}"] = score
         CALIBRATION.write_text(json.dumps(calibration, indent=2))
-        log(f"Modo {mode}: {sys.argv[2]} g = {score:.1f} pontos")
-    log("Imagem guardada em data/snapshot.jpg")
+        log(f"Mode {mode}: {sys.argv[2]} g = {score:.1f} points")
+    log("Image saved to data/snapshot.jpg")
 
 
 if __name__ == "__main__":

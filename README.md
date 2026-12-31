@@ -1,134 +1,136 @@
 # dog-feeder-monitor
 
-Usa uma câmara com RTSP (por exemplo, uma Tapo C110) para confirmar que o alimentador automático do cão deitou a ração. Se cair pouco ou nada, ou se a câmara falhar, termina com um código de erro, para que o agendador de tarefas te envie um e-mail. Se correr bem, não incomoda.
+Uses an RTSP camera (for example, a Tapo C110) to confirm that the dog's automatic feeder dropped the food. If little or nothing drops, or if the camera fails, it exits with an error code so that your task scheduler can email you. If all goes well, it stays quiet.
 
-![Exemplos ilustrados: taça vazia, dose normal, dose a menos e infravermelhos](docs/exemplos.svg)
+![Illustrated examples: empty bowl, normal portion, too little food and infrared](docs/examples.svg)
 
-*Desenhos ilustrativos. O círculo a tracejado é a zona analisada.*
+*Illustrations only. The dashed circle is the analyzed area.*
 
-## Como funciona
+## How it works
 
 ```mermaid
 flowchart TD
-    A["Agendador de tarefas, 1 minuto antes da refeição"] --> B["Lê o vídeo da câmara"]
-    B --> C{"A câmara respondeu?"}
-    C -->|Não| X["Falha: código 1"]
-    C -->|Sim| D["Recorta a taça e ignora imagens com movimento"]
-    D --> E{"Viu a taça antes e depois?"}
-    E -->|Não| Y["Inconclusivo: código 2"]
-    E -->|Sim| F["Estima os gramas que caíram"]
-    F --> G{"Caiu pelo menos 60% do esperado?"}
-    G -->|Sim| H["OK: código 0, sem aviso"]
-    G -->|"Não, e a taça esteve visível"| X
-    G -->|"Não, mas algo a tapou"| Y
-    X --> M["O agendador envia um e-mail"]
+    A["Task scheduler, 1 minute before the meal"] --> B["Read the camera video"]
+    B --> C{"Did the camera respond?"}
+    C -->|No| X["Failed: code 1"]
+    C -->|Yes| D["Crop the bowl and skip frames with movement"]
+    D --> E{"Was the bowl visible before and after?"}
+    E -->|No| Y["Inconclusive: code 2"]
+    E -->|Yes| F["Estimate how many grams dropped"]
+    F --> G{"Did at least 60% of the expected amount drop?"}
+    G -->|Yes| H["OK: code 0, no alert"]
+    G -->|"No, and the bowl was visible"| X
+    G -->|"No, but something covered it"| Y
+    X --> M["The scheduler sends an email"]
     Y --> M
 ```
 
-1. Um minuto antes de cada refeição, lê o vídeo da câmara (2 imagens por segundo, durante 3 minutos).
-2. Mede a parte da taça com textura de ração. Ignora as imagens em que o cão está a tapar a taça ou a comer.
-3. Converte essa medida em gramas, com base na tua calibração, e desconta o que já lá estava.
-4. Escreve o resultado, guarda uma fotografia em `data/` e termina com o código 0 (ok), 1 (falha) ou 2 (inconclusivo).
-5. Se o código não for 0, o agendador envia o texto do resultado por e-mail. Também avisa se o próprio Docker falhar.
+1. One minute before each meal, it reads the camera video (2 frames per second, for 3 minutes).
+2. It measures how much of the bowl has kibble texture. It skips frames where the dog is covering the bowl or eating.
+3. It converts that into grams, based on your calibration, and subtracts what was already there.
+4. It prints the result, saves a photo in `data/` and exits with code 0 (ok), 1 (failed) or 2 (inconclusive).
+5. If the code is not 0, the scheduler emails you the result. This also covers failures in Docker itself.
 
-## Instalação
+## Installation
 
-Precisa de uma máquina sempre ligada, na mesma rede da câmara, com Docker (incluindo o Docker Compose) e um agendador de tarefas: um servidor, um mini-PC ou uma NAS.
+You need an always-on machine on the same network as the camera, with Docker (including Docker Compose) and a task scheduler: a server, a mini PC or a NAS.
 
-1. Cria na câmara um utilizador para o RTSP (nas Tapo, é a **Conta da câmara**, nas definições avançadas da app). Convém também fixar o IP da câmara no router.
-2. Descarrega o [ZIP do projeto](https://github.com/gonced8/dog-feeder-monitor/archive/refs/heads/main.zip), extrai-o e muda o nome da pasta para `dog-feeder-monitor`.
-3. Lá dentro, cria uma pasta vazia chamada `data`, copia `config.example.toml` para `config.toml` e preenche o endereço da câmara. O ficheiro fica com a password, por isso limita o acesso à pasta.
-4. Copia a pasta para a máquina onde vai correr.
-5. Constrói a imagem (ver abaixo como correr os comandos):
+1. Create an RTSP user on the camera (on Tapo cameras, this is the **Camera Account**, in the app's advanced settings). It is also a good idea to give the camera a fixed IP in your router.
+2. Download the [project ZIP](https://github.com/gonced8/dog-feeder-monitor/archive/refs/heads/main.zip), extract it and rename the folder to `dog-feeder-monitor`.
+3. Inside it, create an empty folder called `data`, copy `config.example.toml` to `config.toml` and fill in the camera address. That file will hold the password, so restrict access to the folder.
+4. Copy the folder to the machine that will run it.
+5. Build the image (see below how to run the commands):
 
    ```bash
    docker compose build
    ```
 
-6. Com a câmara no sítio definitivo, tira uma fotografia e abre `data/snapshot.jpg`. Ajusta `[bowl]` no `config.toml` e repete, até o círculo ficar no **fundo** da taça, sem apanhar o rebordo:
+6. With the camera in its final position, take a photo and open `data/snapshot.jpg`. Adjust `[bowl]` in `config.toml` and repeat until the circle covers the **bottom** of the bowl, without the rim:
 
    ```bash
-   docker compose run --rm -T alimentador snapshot
+   docker compose run --rm -T feeder snapshot
    ```
 
-7. Calibra e agenda as verificações (ver abaixo).
+7. Calibrate and schedule the checks (see below).
 
-### Como correr os comandos
+If a firewall filters container traffic, containers need outbound access to DNS (port 53), HTTP and HTTPS (80 and 443, only for the build) and the camera's RTSP port (usually 554).
 
-**Com terminal:** corre-os dentro da pasta do projeto.
+### Running the commands
 
-**Sem terminal** (por exemplo, numa NAS gerida pelo browser): cria no agendador uma tarefa que só executas à mão, com um utilizador que possa usar o Docker. Em cada passo, troca o comando do meio. O resultado fica em `data/log.txt`:
+**With a terminal:** run them inside the project folder.
 
-```bash
-cd /caminho/para/dog-feeder-monitor && docker compose build > data/log.txt 2>&1
-```
-
-Se o agendador não encontrar o `docker`, usa o caminho completo, por exemplo `/usr/local/bin/docker`.
-
-## Calibração
-
-Começa pela taça vazia:
+**Without a terminal** (for example, on a NAS managed from the browser): create a task in the scheduler that you only run manually, with a user that is allowed to use Docker. At each step, replace the command in the middle. The output goes to `data/log.txt`:
 
 ```bash
-docker compose run --rm -T alimentador calibrate 0
+cd /path/to/dog-feeder-monitor && docker compose build > data/log.txt 2>&1
 ```
 
-Depois deixa o alimentador largar uma quantidade pequena, uma normal e uma dupla (esta serve para quando sobra ração da refeição anterior). Em cada uma, corre o mesmo comando com o **peso real** em gramas em vez de `0`.
+If the scheduler cannot find `docker`, use the full path, for example `/usr/local/bin/docker`.
 
-Faz tudo duas vezes, com luz e às escuras, com a câmara em infravermelhos. O modo é detetado automaticamente, e um modo por calibrar dá erro na verificação. Se mudares a câmara, a taça ou o círculo, apaga `data/calibration.json` e recalibra.
+## Calibration
 
-Para saber quantos gramas dá cada dose do alimentador, vê o [exemplo de medição](docs/doses.md).
+Start with the empty bowl:
 
-## Agendamento
+```bash
+docker compose run --rm -T feeder calibrate 0
+```
 
-Cria uma tarefa diária por refeição, **1 minuto antes** de a ração cair. Por exemplo:
+Then let the feeder drop a small, a normal and a double amount (the last one covers food left over from the previous meal). For each one, run the same command with the **actual weight** in grams instead of `0`.
 
-| Refeição | Hora da tarefa |
+Do everything twice, with the lights on and in the dark, with the camera in infrared. The mode is detected automatically, and checks fail in a mode that is not calibrated. If you change the camera, the bowl or the circle, delete `data/calibration.json` and calibrate again.
+
+To find out how many grams each feeder dose gives, see the [measurement example](docs/doses.md).
+
+## Scheduling
+
+Create one daily task per meal, **1 minute before** the food drops. For example:
+
+| Meal | Task time |
 |---|---|
 | 07:00 | 06:59 |
 | 12:00 | 11:59 |
 | 17:00 | 16:59 |
 | 23:00 | 22:59 |
 
-O comando é sempre o mesmo, em que 55 são os gramas esperados:
+The command is always the same, where 55 is the expected amount in grams:
 
 ```bash
-cd /caminho/para/dog-feeder-monitor && docker compose run --rm -T alimentador check 55
+cd /path/to/dog-feeder-monitor && docker compose run --rm -T feeder check 55
 ```
 
-**Agendador com avisos por e-mail:** ativa o envio **só quando a tarefa termina com erro**. Aqui não redireciones o resultado para um ficheiro, para ele ir no e-mail.
+**Scheduler with email alerts:** enable emails **only when the task ends with an error**. Do not redirect the output to a file here, so that it is included in the email.
 
-**cron:** só envia e-mail se a máquina o tiver configurado, e fá-lo sempre que há texto. Por isso, mostra o resultado só em caso de erro:
+**cron:** it only sends email if the machine is set up for it, and it does so whenever there is output. So print the result only on error:
 
 ```cron
-MAILTO=o-teu-email@example.com
-59 6,11,16,22 * * * cd /caminho/para/dog-feeder-monitor && { r=$(docker compose run --rm -T alimentador check 55 2>&1) || echo "$r"; }
+MAILTO=you@example.com
+59 6,11,16,22 * * * cd /path/to/dog-feeder-monitor && { r=$(docker compose run --rm -T feeder check 55 2>&1) || echo "$r"; }
 ```
 
-Para testar o aviso, executa a verificação pelo agendador com a taça vazia, fora da hora da refeição: ao fim de 3 minutos deves receber um e-mail.
+To test the alert, run the check from the scheduler with an empty bowl, outside meal times: you should get an email after 3 minutes.
 
-A hora do alimentador e a da máquina têm de estar certas. Se mudares uma refeição, muda também a tarefa.
+The clocks on the feeder and on the machine must be right. If you change a meal, change its task too.
 
-## Limitações
+## Limitations
 
-- Distingue "nada", "cerca de metade" e "normal", mas não 45 g de 50 g.
-- Se o cão tapar a taça desde o primeiro instante, o resultado é inconclusivo e recebes um e-mail, mesmo que a ração tenha caído.
-- Se a máquina ou a internet falharem, não há aviso nenhum.
-- O e-mail só leva texto. A fotografia fica em `data/`.
-- Não substitui alguém que possa ir ver o cão.
+- It can tell "nothing", "about half" and "normal" apart, but not 45 g from 50 g.
+- If the dog covers the bowl from the very first moment, the result is inconclusive and you get an email, even if the food did drop.
+- If the machine or the internet goes down, there is no alert at all.
+- The email only contains text. The photo stays in `data/`.
+- It does not replace someone who can go and check on the dog.
 
-## Testes
+## Tests
 
-`tests/simulate.py` gera vídeos simulados (dose normal, falha, cão a comer, infravermelhos, câmara em baixo) e confirma os códigos de saída:
+`tests/simulate.py` generates simulated videos (normal portion, failure, dog eating, infrared, camera down) and checks the exit codes:
 
 ```bash
-docker compose build && docker compose run --rm --entrypoint python -v ./tests/simulate.py:/simulate.py:ro alimentador /simulate.py
+docker compose build && docker compose run --rm --entrypoint python -v ./tests/simulate.py:/simulate.py:ro feeder /simulate.py
 ```
 
-## Privacidade
+## Privacy
 
-`config.toml` (password da câmara) e `data/` (fotografias da casa) estão no `.gitignore`. Nunca os publiques.
+`config.toml` (camera password) and `data/` (photos of your home) are in `.gitignore`. Never publish them.
 
-## Licença
+## License
 
 [GPL-3.0](LICENSE)

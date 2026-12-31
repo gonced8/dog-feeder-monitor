@@ -1,4 +1,4 @@
-"""Testes com vídeos simulados. Não usa a câmara."""
+"""Tests with simulated videos. Does not use the camera."""
 import sys,subprocess,os,tomllib
 from pathlib import Path
 sys.path.insert(0,'/app'); os.chdir('/tmp'); Path('data').mkdir()
@@ -31,24 +31,24 @@ for ir in (0,1):
         cal.setdefault(mode,{})[str(g)]=float(np.median([m.food_score(m.bowl_gray(x,cfg['bowl']),8.0) for x in fs]))
 print(cal); m.CALIBRATION.write_text(json.dumps(cal))
 wob=lambda t:int(60*np.sin(t*5))
-T={'normal':(lambda t:(50*(t>60),None),0,(0,)),'normal IV':(lambda t:(50*(t>60),None),1,(0,)),
-'nada':(lambda t:(0,None),0,(1,)),'nada IV':(lambda t:(0,None),1,(1,)),'pouco 20g':(lambda t:(20*(t>60),None),0,(1,)),
-'sobras 25 + 50':(lambda t:(25+50*(t>60),None),0,(0,)),
-'come aos 5s':(lambda t:(50*(t>60),wob(t) if t>65 else None),0,(0,)),
-'come logo':(lambda t:(50*(t>60),wob(t) if t>60 else None),0,(2,)),
-'nada + cao a mexer':(lambda t:(0,wob(t) if t>62 else None),0,(2,)),
-'nada + cao parado':(lambda t:(0,0 if t>62 else None),0,(2,)),
-'nada + cao parado IV':(lambda t:(0,0 if t>62 else None),1,(2,)),
-'nada + cao parado de lado':(lambda t:(0,150 if t>62 else None),0,(2,)),
-'cao parado no inicio, sai':(lambda t:(50*(t>60),0 if t<10 else None),0,(0,)),
-'cao parado sempre':(lambda t:(0,0),0,(2,)),
-'dose dupla':(lambda t:(100*(t>60),None),0,(0,))}
+T={'normal':(lambda t:(50*(t>60),None),0,(0,)),'normal IR':(lambda t:(50*(t>60),None),1,(0,)),
+'nothing':(lambda t:(0,None),0,(1,)),'nothing IR':(lambda t:(0,None),1,(1,)),'too little 20g':(lambda t:(20*(t>60),None),0,(1,)),
+'leftovers 25 + 50':(lambda t:(25+50*(t>60),None),0,(0,)),
+'eats after 5s':(lambda t:(50*(t>60),wob(t) if t>65 else None),0,(0,)),
+'eats right away':(lambda t:(50*(t>60),wob(t) if t>60 else None),0,(2,)),
+'nothing + moving dog':(lambda t:(0,wob(t) if t>62 else None),0,(2,)),
+'nothing + still dog':(lambda t:(0,0 if t>62 else None),0,(2,)),
+'nothing + still dog IR':(lambda t:(0,0 if t>62 else None),1,(2,)),
+'nothing + still dog to the side':(lambda t:(0,150 if t>62 else None),0,(2,)),
+'still dog at first, leaves':(lambda t:(50*(t>60),0 if t<10 else None),0,(0,)),
+'still dog the whole time':(lambda t:(0,0),0,(2,)),
+'double portion':(lambda t:(100*(t>60),None),0,(0,))}
 bad=0
 for n,(f,ir,want) in T.items():
     video('v.mp4',f,100,ir); cfg['camera']['url']='v.mp4'; got=m.check(cfg,50)
     bad+=got not in want; print('   ->','PASS' if got in want else 'FAIL',n,got)
-cfg['camera']['url']='nao_existe.mp4'; got=m.check(cfg,50); bad+=got!=1; print('camara morta',got)
-# O codigo tem de chegar ao processo, porque e isso que o Agendador ve.
-Path('config.toml').write_text(Path('/app/config.toml').read_text().replace('rtsp://','nao_existe://'))
-got=subprocess.run([sys.executable,'/app/monitor.py','check','50']).returncode; bad+=got!=1; print('processo',got)
-print('FALHAS:',bad); sys.exit(bad>0)
+cfg['camera']['url']='missing.mp4'; got=m.check(cfg,50); bad+=got!=1; print('dead camera',got)
+# The code must reach the process, because that is what the scheduler sees.
+Path('config.toml').write_text(Path('/app/config.toml').read_text().replace('rtsp://','missing://'))
+got=subprocess.run([sys.executable,'/app/monitor.py','check','50']).returncode; bad+=got!=1; print('process',got)
+print('FAILURES:',bad); sys.exit(bad>0)
