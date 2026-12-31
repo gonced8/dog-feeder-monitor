@@ -72,18 +72,22 @@ def bowl_gray(frame, bowl):
 
 
 def surroundings(frame, bowl):
-    """Pixels in the ring around the bowl; they change when the dog leans over it."""
+    """Pixels in the ring around the bowl, sorted by angle; they change when the dog leans over."""
     cx, cy, r = bowl["x"] * WIDTH, bowl["y"] * HEIGHT, bowl["radius"] * WIDTH
-    yy, xx = np.ogrid[:HEIGHT, :WIDTH]
+    yy, xx = np.mgrid[:HEIGHT, :WIDTH]
     distance = (yy - cy) ** 2 + (xx - cx) ** 2
-    ring = (distance > (1.1 * r) ** 2) & (distance < (1.5 * r) ** 2)
-    return frame[ring].mean(axis=1)
+    # Starts well outside the circle: shiny bowl walls reflect the food and change with it.
+    ring = (distance > (1.5 * r) ** 2) & (distance < (2.2 * r) ** 2)
+    order = np.argsort(np.arctan2(yy[ring] - cy, xx[ring] - cx))
+    return frame[ring].mean(axis=1)[order]
 
 
 def covered(ring, reference):
+    """The dog comes from one side, so look at the slice of the ring that changed the most."""
     change = ring - reference
     change -= np.median(change)  # ignore overall lighting changes
-    return (np.abs(change) > 25).mean() > 0.08
+    slices = np.array_split(np.abs(change) > 25, 12)
+    return max(part.mean() for part in slices) > 0.2
 
 
 def box_mean(image, k):

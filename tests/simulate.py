@@ -1,5 +1,6 @@
 """Tests with simulated videos. Does not use the camera."""
-import sys,subprocess,os,tomllib
+import sys,subprocess,os,tomllib,contextlib,io
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 sys.path.insert(0,'/app'); os.chdir('/tmp'); Path('data').mkdir()
 import numpy as np, monitor as m
@@ -8,11 +9,13 @@ rng=np.random.default_rng(1)
 spots=[(a,r) for a,r in zip(rng.uniform(0,6.28,400),130*np.sqrt(rng.uniform(0,1,400)))]
 def scene(g,ir,dog=None):
     im=Image.new('RGB',(1280,720),(90,80,70)); d=ImageDraw.Draw(im)
-    d.ellipse((487,207,793,513),fill=(215,212,205))
+    wall=(80,65,50) if g>=40 else (190,190,190)  # shiny wall that reflects the food
+    d.ellipse((440,160,840,560),fill=wall); d.ellipse((487,207,793,513),fill=(215,212,205))
     for i,(a,r) in enumerate(spots[:int(g*2.5)]):
         x,y=640+r*np.cos(a),360+r*np.sin(a); c=110+(i*37)%50
         d.ellipse((x-8,y-8,x+8,y+8),fill=(c,int(c*.7),int(c*.4)))
     if dog is not None:
+        d.line((650+dog,360,1280,650),fill=(60,45,30),width=260)  # body
         d.ellipse((500+dog,150,800+dog,560),fill=(60,45,30))
         for k in range(40): d.line((520+dog+k*6,200,530+dog+k*6,500),fill=(95,75,50),width=2)
     a=np.asarray(im).astype(float)
@@ -43,10 +46,14 @@ T={'normal':(lambda t:(50*(t>60),None),0,(0,)),'normal IR':(lambda t:(50*(t>60),
 'still dog at first, leaves':(lambda t:(50*(t>60),0 if t<10 else None),0,(0,)),
 'still dog the whole time':(lambda t:(0,0),0,(2,)),
 'double portion':(lambda t:(100*(t>60),None),0,(0,))}
+def case(n):
+    f,ir,want=T[n]; name=f'v{list(T).index(n)}.mp4'; out=io.StringIO()
+    video(name,f,100,ir); cfg['camera']['url']=name
+    with contextlib.redirect_stdout(out): got=m.check(cfg,50)
+    os.remove(name); return got in want,f"{'PASS' if got in want else 'FAIL'} {n}: {got} | {out.getvalue().splitlines()[0]}"
 bad=0
-for n,(f,ir,want) in T.items():
-    video('v.mp4',f,100,ir); cfg['camera']['url']='v.mp4'; got=m.check(cfg,50)
-    bad+=got not in want; print('   ->','PASS' if got in want else 'FAIL',n,got)
+with ProcessPoolExecutor(4) as pool:
+    for ok,line in pool.map(case,T): bad+=not ok; print(line,flush=True)
 cfg['camera']['url']='missing.mp4'; got=m.check(cfg,50); bad+=got!=1; print('dead camera',got)
 # The code must reach the process, because that is what the scheduler sees.
 Path('config.toml').write_text(Path('/app/config.toml').read_text().replace('rtsp://','missing://'))
